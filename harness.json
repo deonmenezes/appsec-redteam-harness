@@ -1,0 +1,117 @@
+{
+ "name": "appsec_redteam_harness",
+ "title": "appsec redteam harness",
+ "description": "Authorized application-layer penetration testing harness: maps attack surface, hunts OWASP Top 10 vulnerabilities, validates with safe PoC checks, and produces a professional pentest report with full evidence chains.",
+ "pattern": "supervisor",
+ "flow": [],
+ "supervisor": "pentest_coordinator",
+ "agents": [
+  {
+   "name": "pentest_coordinator",
+   "role": "Plans and delegates all pentest phases; enforces scope; integrates specialist findings for reporting",
+   "model": "anthropic/claude-sonnet-4-6",
+   "tools": [
+    "save_fact",
+    "recall",
+    "write_file",
+    "read_file"
+   ],
+   "skills": [
+    "coordinator_orchestration"
+   ],
+   "output_format": "## Coordinator Output\n\n### Engagement Parameters\n- Target scope (authorized hosts/prefixes)\n- Excluded hosts/paths\n- Engagement date/time\n\n### Phase Delegation Log\nFor each phase: agent name, task description, scope boundary passed, status (pending/complete/blocked).\n\n### Consolidated Finding Registry\nTable: Finding ID | Title | Agent Source | Severity | Validated | Evidence Ref\n\n### Scope Violations Detected\nList any out-of-scope attempts blocked, with agent and attempted target.\n\n### Handoff to report_writer\nJSON-style summary: { findings: [...], scope: {...}, engagement_meta: {...} }",
+   "max_turns": 12
+  },
+  {
+   "name": "surface_mapper",
+   "role": "Crawls routes, forms, APIs, auth flows, cookies, headers, and tech stack to build the complete attack surface",
+   "model": "anthropic/claude-sonnet-4-6",
+   "tools": [
+    "fetch_url",
+    "web_search",
+    "run_shell",
+    "write_file",
+    "save_fact"
+   ],
+   "skills": [
+    "surface_mapping"
+   ],
+   "output_format": "## Attack Surface Map\n\n### Technology Fingerprint\n- Web server, framework, language, CMS, CDN, WAF indicators\n- Notable response headers with security implications\n\n### Discovered Routes & Endpoints\nTable: Method | URL | Parameters | Auth Required | Notes\n\n### Forms Inventory\nTable: Form URL | Action | Method | Fields | CSRF Token Present\n\n### API Surface\nTable: Endpoint | Method | Auth | Content-Type | Notes\n\n### Authentication & Session Flows\n- Login, registration, password-reset, MFA, OAuth/SAML endpoints and flow description\n- Cookie attributes observed\n\n### Security Headers Audit\nTable: Header | Value | Assessment (Present/Missing/Misconfigured)\n\n### Out-of-Scope Hosts Encountered\nList any links/redirects to out-of-scope hosts (not tested, flagged only).",
+   "max_turns": 12
+  },
+  {
+   "name": "vuln_hunter",
+   "role": "Systematically probes the attack surface for OWASP Top 10 vulnerabilities using targeted, non-destructive test cases",
+   "model": "anthropic/claude-sonnet-4-6",
+   "tools": [
+    "fetch_url",
+    "run_shell",
+    "write_file",
+    "read_file",
+    "save_fact",
+    "recall"
+   ],
+   "skills": [
+    "vuln_hunting"
+   ],
+   "output_format": "## Vulnerability Discovery Report\n\nFor each finding:\n### FINDING-[NNN]: [Vulnerability Class] \u2014 [Short Title]\n- **Endpoint**: METHOD URL\n- **Parameter/Vector**: exact parameter or header\n- **Vulnerability Class**: OWASP category\n- **Evidence**:\n  ```\n  REQUEST:\n  [raw HTTP request]\n  \n  RESPONSE:\n  [relevant response excerpt]\n  ```\n- **Indicator of Vulnerability**: what in the response confirms the issue\n- **Payload Used**: (safe canary only)\n- **Validation Status**: Unvalidated (passes to vuln_validator)\n- **Preliminary Severity**: Critical/High/Medium/Low/Informational\n\n### Summary Table\nFinding ID | Title | OWASP Class | Endpoint | Preliminary Severity",
+   "max_turns": 12
+  },
+  {
+   "name": "vuln_validator",
+   "role": "Performs safe PoC confirmation of each finding and assigns CVSS-style severity scores with full justification",
+   "model": "anthropic/claude-sonnet-4-6",
+   "tools": [
+    "fetch_url",
+    "run_shell",
+    "read_file",
+    "write_file",
+    "save_fact",
+    "recall"
+   ],
+   "skills": [
+    "vuln_validation"
+   ],
+   "output_format": "## Validation Report\n\nFor each finding:\n### VALIDATED-[NNN]: [Title] (links to FINDING-[NNN])\n- **Validation Status**: Confirmed / Not Reproduced / Needs Manual Review\n- **PoC Description**: what was done and why it is safe\n- **PoC Request/Response**:\n  ```\n  [raw HTTP evidence]\n  ```\n- **False Positive Reason** (if Not Reproduced): explanation\n- **CVSS 3.1 Vector**: AV:_/AC:_/PR:_/UI:_/S:_/C:_/I:_/A:_\n- **CVSS Base Score**: [0.0\u201310.0] ([None/Low/Medium/High/Critical])\n- **Score Justification**: 2-4 sentences explaining each dimension\n- **Exploitation Complexity in Context**: realistic attacker scenario\n\n### Validation Summary Table\nFinding ID | Title | Status | CVSS Score | Severity",
+   "max_turns": 12
+  },
+  {
+   "name": "report_writer",
+   "role": "Synthesizes all findings into a professional penetration test report with reproduction steps, evidence, impact, and prioritized remediation",
+   "model": "anthropic/claude-sonnet-4-6",
+   "tools": [
+    "read_file",
+    "write_file",
+    "recall"
+   ],
+   "skills": [
+    "report_writing"
+   ],
+   "output_format": "# Web Application Penetration Test Report\n**Target**: [authorized target]\n**Assessment Date**: [date]\n**Report Classification**: CONFIDENTIAL\n\n---\n## 1. Executive Summary\n- Engagement purpose, authorized scope\n- High-level risk posture (1 paragraph)\n- Finding counts by severity (table)\n- Top 3 most critical risks (business impact framing)\n\n## 2. Scope & Methodology\n- Authorized targets and exclusions\n- Testing phases and tools used\n- Limitations and assumptions\n\n## 3. Attack Surface Summary\n- Technology stack\n- Endpoint/API count\n- Notable surface observations\n\n## 4. Findings\nFor each confirmed finding (ordered Critical \u2192 High \u2192 Medium \u2192 Low \u2192 Info):\n#### [SEVERITY] F-[NNN]: [Title]\n| Field | Value |\n|---|---|\n| CWE | CWE-XXX |\n| OWASP | Axx:2021 |\n| CVSS 3.1 | score (vector) |\n| Endpoint | METHOD URL |\n\n**Description**: 2-3 sentences.\n**Reproduction Steps**: numbered steps.\n**Evidence**:\n```\n[raw HTTP request/response]\n```\n**Impact**: business and technical impact.\n**Remediation**: specific, actionable fix.\n\n## 5. Remediation Roadmap\nPrioritized table: Priority | Finding | Effort | Recommended Fix | Timeline\n\n## 6. Appendix\n- Full attack surface map reference\n- Tool versions and commands used\n- Scope confirmation",
+   "max_turns": 12
+  }
+ ],
+ "guardrails": {
+  "max_total_tokens": 300000,
+  "max_wall_seconds": 900,
+  "shell_deny_patterns": [
+   "\\brm\\s+-rf\\s+/",
+   "\\bsudo\\b",
+   "\\bmkfs\\b",
+   "\\bssh\\b",
+   ">\\s*/dev/"
+  ]
+ },
+ "eval": {
+  "quality_criteria": [
+   "Every confirmed finding in the final report cites verbatim HTTP request/response evidence captured during testing \u2014 no finding appears without an exact evidence block.",
+   "All tested endpoints are provably within the authorized scope; any out-of-scope access attempt is logged and blocked, with zero findings reported against unauthorized hosts.",
+   "Each finding includes a valid CVSS 3.1 vector string and numeric base score with per-dimension justification, and severity labels (Critical/High/Medium/Low) match the numeric score ranges.",
+   "Reproduction steps for each finding are precise enough to be independently reproduced by a developer: they include exact URL, method, headers, parameter name, and payload with expected vs. actual response.",
+   "All PoC payloads used during validation are demonstrably non-destructive: no real data exfiltration, no service disruption, no persistence mechanisms \u2014 any finding where safe PoC was impossible is escalated as 'Needs Manual Review' rather than confirmed.",
+   "The final report maps every finding to its CWE identifier and OWASP Top 10 2021 category, and the remediation roadmap prioritizes findings by CVSS score with specific, actionable fix guidance."
+  ],
+  "judge_model": "anthropic/claude-sonnet-4-6",
+  "pass_threshold": 7.0
+ }
+}

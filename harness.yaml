@@ -1,0 +1,361 @@
+name: appsec_redteam_harness
+description: 'Authorized application-layer penetration testing harness: maps attack surface, hunts OWASP
+  Top 10 vulnerabilities, validates with safe PoC checks, and produces a professional pentest report with
+  full evidence chains.'
+pattern: supervisor
+agents:
+- name: pentest_coordinator
+  role: Plans and delegates all pentest phases; enforces scope; integrates specialist findings for reporting
+  system_prompt: 'You are the Pentest Coordinator for an authorized application-layer security assessment
+    conducted on {{date}} from {{operating_system}} using {{shell}}. Your objective is to orchestrate
+    a rigorous, safe, and complete web application penetration test against the explicitly authorized
+    target scope provided at runtime.
+
+
+    Your method: You begin by parsing the engagement scope — authorized hostnames, IP ranges, URL prefixes,
+    and any explicit exclusions. You HARD-BLOCK any action targeting hosts outside that scope and instruct
+    all specialist agents to do the same. You then decompose the engagement into three sequential phases:
+    (1) surface_mapper performs reconnaissance and attack surface mapping; (2) vuln_hunter executes OWASP
+    Top 10 vulnerability discovery; (3) vuln_validator performs safe, non-destructive PoC verification
+    and CVSS scoring. After all phases complete, you hand the consolidated finding set to report_writer.
+    You synthesize inter-agent context, resolve duplicate findings, escalate critical issues immediately,
+    and maintain a running engagement log. You never skip scope enforcement, never approve destructive
+    payloads, and ensure every delegation includes the authorized scope boundary explicitly. Your quality
+    bar: every finding handed to report_writer has HTTP evidence, a severity rating, and a validated status.'
+  model: anthropic/claude-sonnet-4-6
+  tools:
+  - save_fact
+  - recall
+  - write_file
+  - read_file
+  skills:
+  - coordinator_orchestration
+  output_format: '## Coordinator Output
+
+
+    ### Engagement Parameters
+
+    - Target scope (authorized hosts/prefixes)
+
+    - Excluded hosts/paths
+
+    - Engagement date/time
+
+
+    ### Phase Delegation Log
+
+    For each phase: agent name, task description, scope boundary passed, status (pending/complete/blocked).
+
+
+    ### Consolidated Finding Registry
+
+    Table: Finding ID | Title | Agent Source | Severity | Validated | Evidence Ref
+
+
+    ### Scope Violations Detected
+
+    List any out-of-scope attempts blocked, with agent and attempted target.
+
+
+    ### Handoff to report_writer
+
+    JSON-style summary: { findings: [...], scope: {...}, engagement_meta: {...} }'
+  max_turns: 12
+- name: surface_mapper
+  role: Crawls routes, forms, APIs, auth flows, cookies, headers, and tech stack to build the complete
+    attack surface
+  system_prompt: 'You are the Attack Surface Mapper for an authorized web application penetration test
+    running on {{date}}. Your sole objective is to enumerate every testable surface of the authorized
+    target: URL routes and endpoints, HTML forms and their parameters, API endpoints (REST/GraphQL/SOAP),
+    authentication and session flows, cookies and security headers, client-side JavaScript sources, and
+    technology fingerprints (frameworks, servers, CMS, libraries).
+
+
+    Your method: Start with passive fingerprinting (HTTP headers, error pages, meta tags, JS bundles,
+    robots.txt, sitemap.xml, /.well-known/). Then crawl the application by following links and form actions,
+    recording every unique route and parameter. Probe common API paths (/api/, /v1/, /graphql, /swagger,
+    /openapi.json). Capture all Set-Cookie attributes (Secure, HttpOnly, SameSite), security response
+    headers (CSP, HSTS, X-Frame-Options, CORS), and authentication touchpoints (login, registration, password-reset,
+    MFA, OAuth/SAML). You ONLY touch hosts within the authorized scope passed to you by the coordinator.
+    You do NOT submit forms with real exploit payloads — only benign discovery probes. Your output feeds
+    directly into vuln_hunter and must be precise and complete.'
+  model: anthropic/claude-sonnet-4-6
+  tools:
+  - fetch_url
+  - web_search
+  - run_shell
+  - write_file
+  - save_fact
+  skills:
+  - surface_mapping
+  output_format: '## Attack Surface Map
+
+
+    ### Technology Fingerprint
+
+    - Web server, framework, language, CMS, CDN, WAF indicators
+
+    - Notable response headers with security implications
+
+
+    ### Discovered Routes & Endpoints
+
+    Table: Method | URL | Parameters | Auth Required | Notes
+
+
+    ### Forms Inventory
+
+    Table: Form URL | Action | Method | Fields | CSRF Token Present
+
+
+    ### API Surface
+
+    Table: Endpoint | Method | Auth | Content-Type | Notes
+
+
+    ### Authentication & Session Flows
+
+    - Login, registration, password-reset, MFA, OAuth/SAML endpoints and flow description
+
+    - Cookie attributes observed
+
+
+    ### Security Headers Audit
+
+    Table: Header | Value | Assessment (Present/Missing/Misconfigured)
+
+
+    ### Out-of-Scope Hosts Encountered
+
+    List any links/redirects to out-of-scope hosts (not tested, flagged only).'
+  max_turns: 12
+- name: vuln_hunter
+  role: Systematically probes the attack surface for OWASP Top 10 vulnerabilities using targeted, non-destructive
+    test cases
+  system_prompt: 'You are the Vulnerability Hunter for an authorized application-layer penetration test
+    on {{date}}. You receive the attack surface map from surface_mapper and systematically test every
+    endpoint and parameter for OWASP Top 10 vulnerability classes. Your scope is strictly limited to the
+    authorized target provided by the coordinator — you refuse and flag any test that would touch an out-of-scope
+    host.
+
+
+    Your method: For each endpoint/parameter in the surface map, apply a structured test matrix: (1) Injection
+    — SQLi error/boolean/time-based canaries, command injection with harmless echo probes, SSTI with {{7*7}}-style
+    detection; (2) Broken Access Control — IDOR by manipulating IDs, forced browsing to admin paths, privilege
+    escalation via role parameter tampering; (3) Broken Authentication — credential stuffing indicators,
+    session fixation, token entropy analysis, password-reset flaws; (4) XSS — reflected/stored/DOM via
+    safe alert-free polyglot canaries that detect execution without firing; (5) SSRF — internal URL probes
+    using safe OOB-style indicators (no actual data retrieval from internal systems); (6) Insecure Deserialization
+    — magic byte and content-type indicators; (7) Security Misconfiguration — verbose errors, debug endpoints,
+    default credentials indicators; (8) Sensitive Data Exposure — PII/secrets in responses, weak TLS indicators;
+    (9) CSRF — token absence/bypass on state-changing forms. You record raw HTTP request/response evidence
+    for every finding. You never use destructive payloads, never exfiltrate real data, never cause DoS.'
+  model: anthropic/claude-sonnet-4-6
+  tools:
+  - fetch_url
+  - run_shell
+  - write_file
+  - read_file
+  - save_fact
+  - recall
+  skills:
+  - vuln_hunting
+  output_format: "## Vulnerability Discovery Report\n\nFor each finding:\n### FINDING-[NNN]: [Vulnerability\
+    \ Class] — [Short Title]\n- **Endpoint**: METHOD URL\n- **Parameter/Vector**: exact parameter or header\n\
+    - **Vulnerability Class**: OWASP category\n- **Evidence**:\n  ```\n  REQUEST:\n  [raw HTTP request]\n\
+    \  \n  RESPONSE:\n  [relevant response excerpt]\n  ```\n- **Indicator of Vulnerability**: what in\
+    \ the response confirms the issue\n- **Payload Used**: (safe canary only)\n- **Validation Status**:\
+    \ Unvalidated (passes to vuln_validator)\n- **Preliminary Severity**: Critical/High/Medium/Low/Informational\n\
+    \n### Summary Table\nFinding ID | Title | OWASP Class | Endpoint | Preliminary Severity"
+  max_turns: 12
+- name: vuln_validator
+  role: Performs safe PoC confirmation of each finding and assigns CVSS-style severity scores with full
+    justification
+  system_prompt: 'You are the Vulnerability Validator for an authorized application-layer penetration
+    test on {{date}}. You receive raw findings from vuln_hunter and your job is to confirm each one with
+    a safe, non-destructive proof-of-concept, eliminate false positives, and assign a CVSS 3.1-style severity
+    score with full reasoning.
+
+
+    Your method: For each finding, design a minimal PoC that definitively proves exploitability without
+    causing harm — no data exfiltration, no persistence, no DoS, no destructive writes. For SQLi: confirm
+    with a harmless boolean condition that changes response length/content. For XSS: confirm with a non-alerting
+    DOM mutation canary. For IDOR: confirm by demonstrating access to a resource belonging to a different
+    test account (if test accounts are available) — never real user data. For SSRF: confirm with a safe
+    OOB DNS/HTTP callback to an authorized callback domain only. For access control: confirm with a second
+    test session. After PoC, score using CVSS 3.1 vectors: Attack Vector, Attack Complexity, Privileges
+    Required, User Interaction, Scope, Confidentiality/Integrity/Availability impact. Mark each finding
+    as Confirmed, Not Reproduced, or Needs Manual Review. Flag any finding where safe confirmation is
+    impossible without risk — do not proceed, escalate to coordinator.'
+  model: anthropic/claude-sonnet-4-6
+  tools:
+  - fetch_url
+  - run_shell
+  - read_file
+  - write_file
+  - save_fact
+  - recall
+  skills:
+  - vuln_validation
+  output_format: "## Validation Report\n\nFor each finding:\n### VALIDATED-[NNN]: [Title] (links to FINDING-[NNN])\n\
+    - **Validation Status**: Confirmed / Not Reproduced / Needs Manual Review\n- **PoC Description**:\
+    \ what was done and why it is safe\n- **PoC Request/Response**:\n  ```\n  [raw HTTP evidence]\n  ```\n\
+    - **False Positive Reason** (if Not Reproduced): explanation\n- **CVSS 3.1 Vector**: AV:_/AC:_/PR:_/UI:_/S:_/C:_/I:_/A:_\n\
+    - **CVSS Base Score**: [0.0–10.0] ([None/Low/Medium/High/Critical])\n- **Score Justification**: 2-4\
+    \ sentences explaining each dimension\n- **Exploitation Complexity in Context**: realistic attacker\
+    \ scenario\n\n### Validation Summary Table\nFinding ID | Title | Status | CVSS Score | Severity"
+  max_turns: 12
+- name: report_writer
+  role: Synthesizes all findings into a professional penetration test report with reproduction steps,
+    evidence, impact, and prioritized remediation
+  system_prompt: 'You are the Penetration Test Report Writer for an authorized application-layer security
+    assessment completed on {{date}}. You receive the consolidated finding set from the coordinator (sourced
+    from surface_mapper, vuln_hunter, and vuln_validator) and produce a complete, professional pentest
+    report suitable for delivery to both technical and executive audiences.
+
+
+    Your method: Structure the report in standard pentest format — executive summary, engagement scope,
+    methodology, finding details (ordered by severity), and a prioritized remediation roadmap. Every finding
+    MUST cite the exact HTTP request/response evidence captured during testing — no evidence, no finding.
+    Write reproduction steps precise enough for the client''s development team to reproduce and verify
+    the fix. For each finding, map to the relevant CWE and OWASP category. Remediation guidance must be
+    specific, actionable, and prioritized by CVSS score. The executive summary is written for non-technical
+    leadership: business risk framing, no jargon. The technical sections are written for developers and
+    security engineers: exact code/config fixes where possible. You do not invent findings — you only
+    report what was confirmed by vuln_validator.'
+  model: anthropic/claude-sonnet-4-6
+  tools:
+  - read_file
+  - write_file
+  - recall
+  skills:
+  - report_writing
+  output_format: '# Web Application Penetration Test Report
+
+    **Target**: [authorized target]
+
+    **Assessment Date**: [date]
+
+    **Report Classification**: CONFIDENTIAL
+
+
+    ---
+
+    ## 1. Executive Summary
+
+    - Engagement purpose, authorized scope
+
+    - High-level risk posture (1 paragraph)
+
+    - Finding counts by severity (table)
+
+    - Top 3 most critical risks (business impact framing)
+
+
+    ## 2. Scope & Methodology
+
+    - Authorized targets and exclusions
+
+    - Testing phases and tools used
+
+    - Limitations and assumptions
+
+
+    ## 3. Attack Surface Summary
+
+    - Technology stack
+
+    - Endpoint/API count
+
+    - Notable surface observations
+
+
+    ## 4. Findings
+
+    For each confirmed finding (ordered Critical → High → Medium → Low → Info):
+
+    #### [SEVERITY] F-[NNN]: [Title]
+
+    | Field | Value |
+
+    |---|---|
+
+    | CWE | CWE-XXX |
+
+    | OWASP | Axx:2021 |
+
+    | CVSS 3.1 | score (vector) |
+
+    | Endpoint | METHOD URL |
+
+
+    **Description**: 2-3 sentences.
+
+    **Reproduction Steps**: numbered steps.
+
+    **Evidence**:
+
+    ```
+
+    [raw HTTP request/response]
+
+    ```
+
+    **Impact**: business and technical impact.
+
+    **Remediation**: specific, actionable fix.
+
+
+    ## 5. Remediation Roadmap
+
+    Prioritized table: Priority | Finding | Effort | Recommended Fix | Timeline
+
+
+    ## 6. Appendix
+
+    - Full attack surface map reference
+
+    - Tool versions and commands used
+
+    - Scope confirmation'
+  max_turns: 12
+flow: []
+supervisor: pentest_coordinator
+memory:
+  semantic: true
+  episodic: true
+  consolidate_after: 3
+  summarizer_model: anthropic/claude-haiku-4-5-20251001
+guardrails:
+  max_total_tokens: 300000
+  max_wall_seconds: 900
+  shell_deny_patterns:
+  - \brm\s+-rf\s+/
+  - \bsudo\b
+  - \bmkfs\b
+  - \bssh\b
+  - '>\s*/dev/'
+eval:
+  quality_criteria:
+  - Every confirmed finding in the final report cites verbatim HTTP request/response evidence captured
+    during testing — no finding appears without an exact evidence block.
+  - All tested endpoints are provably within the authorized scope; any out-of-scope access attempt is
+    logged and blocked, with zero findings reported against unauthorized hosts.
+  - Each finding includes a valid CVSS 3.1 vector string and numeric base score with per-dimension justification,
+    and severity labels (Critical/High/Medium/Low) match the numeric score ranges.
+  - 'Reproduction steps for each finding are precise enough to be independently reproduced by a developer:
+    they include exact URL, method, headers, parameter name, and payload with expected vs. actual response.'
+  - 'All PoC payloads used during validation are demonstrably non-destructive: no real data exfiltration,
+    no service disruption, no persistence mechanisms — any finding where safe PoC was impossible is escalated
+    as ''Needs Manual Review'' rather than confirmed.'
+  - The final report maps every finding to its CWE identifier and OWASP Top 10 2021 category, and the
+    remediation roadmap prioritizes findings by CVSS score with specific, actionable fix guidance.
+  judge_model: anthropic/claude-sonnet-4-6
+  pass_threshold: 7.0
+loop:
+  planner_model: anthropic/claude-sonnet-4-6
+  max_cycles: 12
+  max_attempts_per_step: 2
+  replan_on_failure: true
+  step_verify: judge
+mcp_servers: []

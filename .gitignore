@@ -1,0 +1,10 @@
+.env
+workspace/
+runs/
+memory/facts.json
+memory/episodes.jsonl
+memory/episodic.db
+memory/semantic.json
+__pycache__/
+*.pyc
+.DS_Store
